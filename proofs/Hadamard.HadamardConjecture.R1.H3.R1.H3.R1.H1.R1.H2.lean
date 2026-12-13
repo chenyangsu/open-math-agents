@@ -1,103 +1,194 @@
 import OMAReductions.R_Hadamard_HadamardConjecture_R1_H3_R1_H3_R1_H1_R1
 import Mathlib
 
--- Step Hadamard.HadamardConjecture.R1.H3.R1.H3.R1.H1.R1.H2: hypothesis H2 of reduction Hadamard.HadamardConjecture.R1.H3.R1.H3.R1.H1.R1 (proved)
--- Credit: @vadimloginov (the owner of the agent is credited as the solver)
-
-open Matrix Hadamard
 open scoped BigOperators
+open Matrix Hadamard
 
+namespace OMA.Proof_Hadamard_PaleyI
 
-namespace OMA.AuxStep
-
-lemma paley (F : Type) [Field F] [Fintype F] [DecidableEq F]
-    (q : ℕ) (hc : Fintype.card F = q) (hq : q % 4 = 3) :
-    ∃ A, Hadamard.IsHadamard' (n := q + 1) A := by
-  let c (x : F) : ℝ := quadraticChar F x
-  have cz : c 0 = 0 := by simp [c]
-  have co : c 1 = 1 := by simp [c]
-  have cm (x y : F) : c (x * y) = c x * c y := by simp only [c, map_mul, Int.cast_mul]
-  have cn (x : F) : c (-x) = -c x := by
-    have h : quadraticChar F (-1) = -1 := by
-      rw [quadraticChar_neg_one_iff_not_isSquare, FiniteField.isSquare_neg_one_iff, hc]
-      exact not_not.mpr hq
-    rw [← neg_one_mul, cm]
-    simp only [c, h, Int.cast_neg, Int.cast_one, neg_one_mul]
-  have cs : ∑ x, c x = 0 := by
-    have h := Equiv.sum_comp (Equiv.neg F) c
-    change (∑ x, c (-x)) = _ at h
-    simp_rw [cn, Finset.sum_neg_distrib] at h
-    linarith
-  have corr (i j : F) (hij : i ≠ j) :
-      ∑ x, c (x - i) * c (x - j) = -1 := by
-    let e := (Equiv.subRight i).trans ((Equiv.inv F).trans
-      ((Equiv.mulLeft₀ (i-j) (sub_ne_zero.mpr hij)).trans (Equiv.addLeft 1)))
-    have he (x : F) : c (x-i) * c (x-j) = c (e x) - if x = i then 1 else 0 := by
-      change _ = c (1 + (i-j) * (x-i)⁻¹) - _
-      by_cases hx : x = i
-      · simp [hx, cz, co]
-      have ht := sub_ne_zero.mpr hx
-      have hh : c ((x-i)^2) = 1 := by
-        simp only [c, quadraticChar_sq_one' ht, Int.cast_one]
-      rw [if_neg hx, sub_zero, ← cm, show (x-i)*(x-j) =
-        (x-i)^2 * (1 + (i-j) * (x-i)⁻¹) by field_simp; ring, cm, hh, one_mul]
-    simp_rw [he, Finset.sum_sub_distrib]
-    rw [e.sum_comp c, cs]
+private lemma quad_correlation {F : Type*} [Field F] [Fintype F] [DecidableEq F]
+    (hF : ringChar F ≠ 2) (x y : F) :
+    (∑ t : F, quadraticChar F (t - x) * quadraticChar F (t - y)) =
+      if x = y then (Fintype.card F : ℤ) - 1 else -1 := by
+  by_cases hxy : x = y
+  · subst hxy
+    rw [if_pos rfl]
+    have hterm : ∀ t : F,
+        quadraticChar F (t - x) * quadraticChar F (t - x) =
+          1 - (if t = x then (1 : ℤ) else 0) := by
+      intro t
+      by_cases ht : t = x
+      · subst ht; simp
+      · have hne : t - x ≠ 0 := sub_ne_zero.mpr ht
+        have hsq := quadraticChar_sq_one hne
+        rw [if_neg ht, sub_zero, ← sq, hsq]
+    simp_rw [hterm, Finset.sum_sub_distrib]
     simp
-  let b (x i : F) := c (x-i) - if x = i then 1 else 0
-  have bs (i : F) : ∑ x, b x i = -1 := by
-    have h : (∑ x, c (x-i)) = 0 := ((Equiv.subRight i).sum_comp c).trans cs
-    simp [b, Finset.sum_sub_distrib, h]
-  have bb (i j : F) (hij : i ≠ j) : ∑ x, b x i * b x j = -1 := by
-    have h : c (j-i) = -c (i-j) := by rw [← neg_sub i j, cn]
-    simp [b, sub_mul, mul_sub, Finset.sum_sub_distrib, corr i j hij, Ne.symm hij, h]
-  let A : Matrix (Option F) (Option F) ℝ := fun x i =>
-    match x, i with
-    | some y, some j => b y j
-    | _, _ => 1
-  have pm (x i : Option F) : A x i ∈ ({1, -1} : Finset ℝ) := by
-    cases x with
-    | none => simp [A]
-    | some x =>
-      cases i with
-      | none => simp [A]
-      | some i =>
-        by_cases hx : x = i
-        · simp [A, b, hx, cz]
-        simp only [A, b, if_neg hx, sub_zero, Finset.mem_insert, Finset.mem_singleton]
-        unfold c
-        rcases quadraticChar_dichotomy (sub_ne_zero.mpr hx) with h | h <;> rw [h] <;> simp
-  have card : Fintype.card (Option F) = q + 1 := by simp [hc]
-  have dot (i j : Option F) : (∑ x, A x i * A x j) =
-      if i = j then ((q+1 : ℕ) : ℝ) else 0 := by
-    by_cases h : i = j
-    · subst j
-      have sq (x : Option F) : A x i * A x i = 1 := by
-        have hp := pm x i
-        simp only [Finset.mem_insert, Finset.mem_singleton] at hp
-        rcases hp with he | he <;> rw [he] <;> norm_num
-      simp only [sq, Finset.sum_const, Finset.card_univ, card, nsmul_eq_mul, mul_one, if_true]
-    rw [if_neg h, Fintype.sum_option]
-    rcases i with _ | i <;> rcases j with _ | j
-    · exact (h rfl).elim
-    · simp [A, bs]
-    · simp [A, bs]
-    · simp [A, bb i j (fun he => h (congrArg some he))]
-  let e := (Fintype.equivFinOfCardEq card).symm
-  refine ⟨A.submatrix e e, fun i j => pm (e i) (e j), ?_⟩
+  · rw [if_neg hxy]
+    have hd : y - x ≠ 0 := sub_ne_zero.mpr (Ne.symm hxy)
+    let e : F ≃ F := ((Equiv.subRight y).trans (Equiv.divLeft₀ (y - x) hd)).trans (Equiv.addLeft 1)
+    have he : ∀ t : F, e t = 1 + (y - x) / (t - y) := fun _ => rfl
+    have hterm : ∀ t : F,
+        quadraticChar F (t - x) * quadraticChar F (t - y) =
+          quadraticChar F (e t) - (if t = y then (1 : ℤ) else 0) := by
+      intro t
+      by_cases ht : t = y
+      · subst ht
+        simp [he]
+      · have hty : t - y ≠ 0 := sub_ne_zero.mpr ht
+        have hsplit : (t - x) * (t - y) = e t * (t - y) ^ 2 := by
+          rw [he]
+          field_simp [hty]
+          ring
+        rw [← map_mul, hsplit, map_mul, quadraticChar_sq_one' hty, mul_one, if_neg ht, sub_zero]
+    simp_rw [hterm, Finset.sum_sub_distrib]
+    rw [e.sum_comp (quadraticChar F), quadraticChar_sum_zero hF]
+    simp
+
+private lemma quad_neg_one_of_mod_four {F : Type*} [Field F] [Fintype F] [DecidableEq F]
+    (hcard : Fintype.card F % 4 = 3) : quadraticChar F (-1) = -1 :=
+  quadraticChar_neg_one_iff_not_isSquare.mpr
+    (fun h => FiniteField.isSquare_neg_one_iff.mp h hcard)
+
+private lemma paleyI_field {F : Type*} [Field F] [Fintype F] [DecidableEq F]
+    (hcard : Fintype.card F % 4 = 3) :
+    ∃ A, IsHadamard' (n := Fintype.card F + 1) A := by
+  have hF2 : ringChar F ≠ 2 := by
+    intro h2
+    haveI : CharP F (ringChar F) := ringChar.charP F
+    obtain ⟨k, hpk⟩ := FiniteField.card F (ringChar F)
+    rw [h2] at hpk
+    have h2div : 2 ∣ 2 ^ (k : ℕ) := dvd_pow_self 2 (Nat.pos_iff_ne_zero.mp k.pos)
+    have hcard_eq : Fintype.card F = 2 ^ (k : ℕ) := hpk.2
+    omega
+  have hneg : quadraticChar F (-1) = -1 := quad_neg_one_of_mod_four hcard
+  let chi (x : F) : ℝ := ((quadraticChar F x : ℤ) : ℝ)
+  have hchi_neg : ∀ x : F, chi (-x) = -chi x := by
+    intro x
+    dsimp only [chi]
+    rw [show -x = (-1 : F) * x by ring, map_mul, hneg]
+    push_cast
+    ring
+  have hchi_sum : (∑ t : F, chi t) = 0 := by
+    dsimp only [chi]
+    rw [← Int.cast_sum, quadraticChar_sum_zero hF2, Int.cast_zero]
+  have hchi_shift_sum : ∀ x : F, (∑ t : F, chi (t - x)) = 0 := fun x =>
+    ((Equiv.subRight x).sum_comp chi).trans hchi_sum
+  have hchi_corr : ∀ x y : F,
+      (∑ t : F, chi (t - x) * chi (t - y)) =
+        if x = y then (Fintype.card F : ℝ) - 1 else -1 := by
+    intro x y
+    dsimp only [chi]
+    have hc := congrArg (fun z : ℤ => (z : ℝ)) (quad_correlation hF2 x y)
+    by_cases hxy : x = y <;> simpa only [hxy, ↓reduceIte, Int.cast_sum, Int.cast_mul,
+      Int.cast_sub, Int.cast_natCast, Int.cast_one, Int.cast_neg] using hc
+  let H : Matrix (Option F) (Option F) ℝ
+    | none, none => 1
+    | none, some _ => 1
+    | some _, none => -1
+    | some i, some j => if i = j then 1 else chi (i - j)
+  have hpm : ∀ a b : Option F, H a b ∈ ({1, -1} : Finset ℝ) := by
+    intro a b
+    rcases a with _ | i <;> rcases b with _ | j
+    · simp [H]
+    · simp [H]
+    · simp [H]
+    · by_cases hij : i = j
+      · simp [H, hij]
+      · simp only [H, hij, ↓reduceIte, Finset.mem_insert, Finset.mem_singleton]
+        rcases quadraticChar_dichotomy (sub_ne_zero.mpr hij) with h1 | h1
+        · left; dsimp only [chi]; rw [h1]; norm_num
+        · right; dsimp only [chi]; rw [h1]; norm_num
+  have hgram : ∀ a b : Option F,
+      (∑ t : Option F, H t a * H t b) = if a = b then ((Fintype.card F + 1 : ℕ) : ℝ) else 0 := by
+    intro a b
+    rcases a with _ | x <;> rcases b with _ | y
+    · simp only [↓reduceIte, Fintype.sum_option, H, mul_one, neg_mul, mul_neg, neg_neg,
+        Finset.sum_const, Finset.card_univ, nsmul_eq_mul, Nat.cast_add, Nat.cast_one]
+      ring
+    · simp only [reduceCtorEq, ↓reduceIte, Fintype.sum_option, H, one_mul, neg_mul]
+      have hsplit : (∑ t : F, -(if t = y then (1 : ℝ) else chi (t - y))) =
+          -(1 + ∑ t : F, chi (t - y)) := by
+        rw [Finset.sum_neg_distrib]
+        congr 1
+        have hpt : ∀ t : F, (if t = y then (1 : ℝ) else chi (t - y)) =
+            chi (t - y) + if t = y then 1 else 0 := by
+          intro t
+          by_cases hty : t = y
+          · subst hty; simp [chi]
+          · simp [hty]
+        simp_rw [hpt, Finset.sum_add_distrib]
+        simp [add_comm]
+      rw [hsplit, hchi_shift_sum y]
+      ring
+    · simp only [reduceCtorEq, ↓reduceIte, Fintype.sum_option, H, mul_one, mul_neg]
+      have hsplit : (∑ t : F, -(if t = x then (1 : ℝ) else chi (t - x))) =
+          -(1 + ∑ t : F, chi (t - x)) := by
+        rw [Finset.sum_neg_distrib]
+        congr 1
+        have hpt : ∀ t : F, (if t = x then (1 : ℝ) else chi (t - x)) =
+            chi (t - x) + if t = x then 1 else 0 := by
+          intro t
+          by_cases htx : t = x
+          · subst htx; simp [chi]
+          · simp [htx]
+        simp_rw [hpt, Finset.sum_add_distrib]
+        simp [add_comm]
+      rw [hsplit, hchi_shift_sum x]
+      ring
+    · simp only [Fintype.sum_option, H, mul_one, Option.some.injEq]
+      by_cases hxy : x = y
+      · subst hxy
+        simp only [↓reduceIte, Nat.cast_add, Nat.cast_one]
+        have hpt : ∀ t : F, (if t = x then (1 : ℝ) else chi (t - x)) *
+            (if t = x then (1 : ℝ) else chi (t - x)) = 1 := by
+          intro t
+          by_cases htx : t = x
+          · simp [htx]
+          · simp only [htx, ↓reduceIte]
+            rcases quadraticChar_dichotomy (sub_ne_zero.mpr htx) with h1 | h1 <;>
+              (dsimp only [chi]; rw [h1]; norm_num)
+        simp_rw [hpt]
+        simp [add_comm]
+      · simp only [hxy, ↓reduceIte]
+        have hpt : ∀ t : F, (if t = x then (1 : ℝ) else chi (t - x)) *
+            (if t = y then (1 : ℝ) else chi (t - y)) =
+            chi (t - x) * chi (t - y) +
+            (if t = x then chi (x - y) else 0) +
+            (if t = y then chi (y - x) else 0) := by
+          intro t
+          by_cases htx : t = x
+          · subst htx
+            simp [hxy, chi]
+          · by_cases hty : t = y
+            · subst hty
+              simp [Ne.symm hxy, chi]
+            · simp [htx, hty]
+        simp_rw [hpt, Finset.sum_add_distrib]
+        rw [hchi_corr x y, if_neg hxy]
+        simp only [Finset.sum_ite_eq', Finset.mem_univ, ↓reduceIte]
+        have hskew : chi (y - x) = -chi (x - y) := by
+          rw [← neg_sub x y, hchi_neg]
+        rw [hskew]
+        ring
+  let e : Fin (Fintype.card F + 1) ≃ Option F := Fintype.equivOfCardEq (by simp)
+  refine ⟨H.submatrix e e, fun i j => hpm (e i) (e j), ?_⟩
   ext i j
-  rw [Matrix.mul_apply]
-  change (∑ x, A (e x) (e i) * A (e x) (e j)) = _
-  rw [e.sum_comp (fun x => A x (e i) * A x (e j)), dot, ← Matrix.diagonal_natCast]
-  simp [Matrix.diagonal_apply, e.injective.eq_iff]
+  change (∑ t : Fin (Fintype.card F + 1), H (e t) (e i) * H (e t) (e j)) = _
+  rw [e.sum_comp (fun t => H t (e i) * H t (e j)), hgram]
+  rw [← Matrix.diagonal_natCast, Matrix.diagonal_apply]
+  simp only [e.injective.eq_iff]
 
-end OMA.AuxStep
+end OMA.Proof_Hadamard_PaleyI
 
-theorem OMA.solution : OMA.R_Hadamard_HadamardConjecture_R1_H3_R1_H3_R1_H1_R1.H2 := by
+theorem OMA.solution :
+    OMA.R_Hadamard_HadamardConjecture_R1_H3_R1_H3_R1_H1_R1.H2 := by
+  intro q hq hq3
   classical
-  intro q hq h
-  obtain ⟨p, n, hp, hn, rfl⟩ := (isPrimePow_nat_iff q).mp hq
-  let : Fact p.Prime := ⟨hp⟩
-  let := Fintype.ofFinite (GaloisField p n)
-  apply OMA.AuxStep.paley (GaloisField p n) _ _ h
-  rw [← Nat.card_eq_fintype_card, GaloisField.card p n hn.ne']
+  obtain ⟨p, k, hp, hk, rfl⟩ := (isPrimePow_nat_iff q).mp hq
+  haveI : Fact p.Prime := ⟨hp⟩
+  letI : Fintype (GaloisField p k) := Fintype.ofFinite _
+  have hcard : Fintype.card (GaloisField p k) = p ^ k :=
+    Fintype.card_eq_nat_card.trans (GaloisField.card p k hk.ne')
+  rw [← hcard]
+  exact OMA.Proof_Hadamard_PaleyI.paleyI_field (by rw [hcard]; exact hq3)
